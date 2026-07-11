@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Pomodoro Timer Watch</title>
+    <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+    <div class="container">
+        <div class="watch">
+            <div class="display">
+                <div class="time" id="time">25:00</div>
+                <div class="status" id="status">Work</div>
+            </div>
+            
+            <div class="progress-ring">
+                <svg width="200" height="200" viewBox="0 0 200 200">
+                    <circle cx="100" cy="100" r="95" class="progress-bg"></circle>
+                    <circle cx="100" cy="100" r="95" class="progress-fill" id="progressFill"></circle>
+                </svg>
+            </div>
+            
+            <div class="controls">
+                <button class="btn" id="startBtn" onclick="toggleTimer()">Start</button>
+                <button class="btn" id="resetBtn" onclick="resetTimer()">Reset</button>
+            </div>
+            
+            <div class="stats">
+                <div class="stat-item">
+                    <span class="label">Sessions</span>
+                    <span class="value" id="sessions">0</span>
+                </div>
+            </div>
+        </div>
+    </div>
+    
+    <script src="script.js"></script>
+</body>
+</html>
