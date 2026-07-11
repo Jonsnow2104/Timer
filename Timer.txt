@@ -1,0 +1,303 @@
+```html
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>Zero - Minimalist Timer</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    body {
+      background-color: #000000;
+      color: #ffffff;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
+      touch-action: none;
+      user-select: none;
+    }
+    .fade-out {
+      opacity: 0;
+      transition: opacity 1s ease-out;
+    }
+    .fade-in {
+      opacity: 0.3;
+      transition: opacity 0.5s ease-in;
+    }
+    /* Dynamic manual rotation transform */
+    .rotated-view {
+      transform: rotate(90deg);
+    }
+  </style>
+</head>
+<body class="h-screen w-screen flex flex-col justify-center items-center overflow-hidden transition-all duration-300">
+
+  <!-- Gesture Helper HUD (Auto-fades when running to keep screen pitch black) -->
+  <div id="hud" class="absolute top-8 text-center text-[10px] uppercase tracking-[0.3em] text-white/40 pointer-events-none transition-opacity duration-500 z-20">
+    <span id="modeName">Focus Session</span>
+    <div class="mt-1 opacity-60 text-[9px] lowercase tracking-normal">
+      tap to play/pause • double-tap to reset • swipe for breaks
+    </div>
+  </div>
+
+  <!-- Giant Numbers Main Timer Wrapper -->
+  <div class="relative w-full h-full flex items-center justify-center overflow-hidden">
+    <div id="timerContainer" class="flex flex-col items-center justify-center transition-all duration-500 ease-in-out cursor-pointer">
+      <!-- Dynamic Responsive Timer Display -->
+      <div id="timeDisplay" class="font-light leading-none tracking-tighter tabular-nums text-center transition-all duration-300">
+        25:00
+      </div>
+    </div>
+  </div>
+
+  <!-- Micro Control Bar (Invisible unless hovered/tapped, sits at absolute bottom) -->
+  <div class="absolute bottom-8 flex gap-8 justify-center items-center z-20">
+    <button id="muteBtn" class="text-[10px] uppercase tracking-widest text-white/25 hover:text-white/70 transition-colors">
+      Mute Tick
+    </button>
+    <button id="rotateBtn" class="text-[10px] uppercase tracking-widest text-white/25 hover:text-white/70 transition-colors">
+      Rotate View
+    </button>
+  </div>
+
+  <script>
+    // Timer System State
+    const modes = {
+      focus: { name: 'Focus Session', time: 25 },
+      shortBreak: { name: 'Short Break', time: 5 },
+      longBreak: { name: 'Long Break', time: 15 }
+    };
+    
+    let currentModeKey = 'focus';
+    let timeLeft = modes[currentModeKey].time * 60;
+    let timerInterval = null;
+    let isTimerRunning = false;
+    let isMuted = false;
+    let isRotated = false; // Programmatic orientation toggle
+
+    // Touch Gestures Coordinates
+    let touchStartX = 0;
+    let touchEndX = 0;
+
+    // Elements Cache
+    const timerContainer = document.getElementById('timerContainer');
+    const timeDisplay = document.getElementById('timeDisplay');
+    const modeName = document.getElementById('modeName');
+    const hud = document.getElementById('hud');
+    const muteBtn = document.getElementById('muteBtn');
+    const rotateBtn = document.getElementById('rotateBtn');
+
+    // Web Audio Synthesizer (No external assets loaded)
+    let audioCtx = null;
+    function playTickSound() {
+      if (isMuted) return;
+      if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+      
+      try {
+        const osc = audioCtx.createOscillator();
+        const gain = audioCtx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(800, audioCtx.currentTime);
+        
+        // Crisp physical analog tick
+        gain.gain.setValueAtTime(0.012, audioCtx.currentTime);
+        gain.gain.exponentialRampToValueAtTime(0.00001, audioCtx.currentTime + 0.02);
+        
+        osc.connect(gain);
+        gain.connect(audioCtx.destination);
+        osc.start();
+        osc.stop(audioCtx.currentTime + 0.02);
+      } catch (e) {}
+    }
+
+    function playAlarmSound() {
+      if (isMuted) return;
+      if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+      
+      try {
+        const now = audioCtx.currentTime;
+        const playPip = (delay, freq) => {
+          const osc = audioCtx.createOscillator();
+          const gain = audioCtx.createGain();
+          osc.type = 'sine';
+          osc.frequency.setValueAtTime(freq, now + delay);
+          gain.gain.setValueAtTime(0.08, now + delay);
+          gain.gain.exponentialRampToValueAtTime(0.0001, now + delay + 0.18);
+          osc.connect(gain);
+          gain.connect(audioCtx.destination);
+          osc.start(now + delay);
+          osc.stop(now + delay + 0.22);
+        };
+        playPip(0, 900);
+        playPip(0.2, 900);
+        playPip(0.4, 900);
+      } catch (e) {}
+    }
+
+    // Dynamic sizing to prevent clipping during manual rotations
+    function updateDisplayLayout() {
+      const mins = Math.floor(timeLeft / 60);
+      const secs = timeLeft % 60;
+      timeDisplay.textContent = `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+
+      const w = window.innerWidth;
+      const h = window.innerHeight;
+
+      if (isRotated) {
+        // Programmatic rotation: Swapping physics bounds 
+        timerContainer.style.width = `${h}px`;
+        timerContainer.style.height = `${w}px`;
+        timerContainer.classList.add('rotated-view');
+        
+        // Recalculating font-size relative to swapped dimensions
+        const sizeBasedOnWidth = h * 0.26;
+        const sizeBasedOnHeight = w * 0.40;
+        timeDisplay.style.fontSize = `${Math.min(sizeBasedOnWidth, sizeBasedOnHeight)}px`;
+      } else {
+        // Standard View
+        timerContainer.style.width = '100%';
+        timerContainer.style.height = '100%';
+        timerContainer.classList.remove('rotated-view');
+
+        const sizeBasedOnWidth = w * 0.26;
+        const sizeBasedOnHeight = h * 0.40;
+        timeDisplay.style.fontSize = `${Math.min(sizeBasedOnWidth, sizeBasedOnHeight)}px`;
+      }
+    }
+
+    // App Control Loop
+    function startTimer() {
+      if (isTimerRunning) return;
+      isTimerRunning = true;
+      hud.classList.add('fade-out');
+      hud.classList.remove('fade-in');
+      
+      timerInterval = setInterval(() => {
+        if (timeLeft > 0) {
+          timeLeft--;
+          updateDisplayLayout();
+          playTickSound();
+        } else {
+          clearInterval(timerInterval);
+          isTimerRunning = false;
+          playAlarmSound();
+          hud.classList.remove('fade-out');
+          hud.classList.add('fade-in');
+          
+          if (currentModeKey === 'focus') {
+            switchMode('shortBreak');
+          } else {
+            switchMode('focus');
+          }
+        }
+      }, 1000);
+    }
+
+    function pauseTimer() {
+      if (!isTimerRunning) return;
+      isTimerRunning = false;
+      clearInterval(timerInterval);
+      hud.classList.remove('fade-out');
+      hud.classList.add('fade-in');
+    }
+
+    function toggleTimer() {
+      if (isTimerRunning) {
+        pauseTimer();
+      } else {
+        startTimer();
+      }
+    }
+
+    function resetTimer() {
+      pauseTimer();
+      timeLeft = modes[currentModeKey].time * 60;
+      updateDisplayLayout();
+    }
+
+    function switchMode(modeKey) {
+      pauseTimer();
+      currentModeKey = modeKey;
+      modeName.textContent = modes[modeKey].name;
+      timeLeft = modes[modeKey].time * 60;
+      updateDisplayLayout();
+    }
+
+    // Mode swipes
+    const modeKeys = ['focus', 'shortBreak', 'longBreak'];
+    function changeModeSwipe(direction) {
+      let index = modeKeys.indexOf(currentModeKey);
+      if (direction === 'left') {
+        index = (index + 1) % modeKeys.length;
+      } else {
+        index = (index - 1 + modeKeys.length) % modeKeys.length;
+      }
+      switchMode(modeKeys[index]);
+    }
+
+    // Touch/Double-tap controls
+    let lastTap = 0;
+    timerContainer.addEventListener('click', (e) => {
+      const now = new Date().getTime();
+      const timesince = now - lastTap;
+      if (timesince < 300 && timesince > 0) {
+        resetTimer();
+      } else {
+        toggleTimer();
+      }
+      lastTap = now;
+    });
+
+    document.addEventListener('touchstart', e => {
+      touchStartX = e.changedTouches[0].screenX;
+    });
+
+    document.addEventListener('touchend', e => {
+      touchEndX = e.changedTouches[0].screenX;
+      handleSwipe();
+    });
+
+    function handleSwipe() {
+      const diff = touchEndX - touchStartX;
+      if (Math.abs(diff) > 50) {
+        if (diff < 0) {
+          changeModeSwipe('left');
+        } else {
+          changeModeSwipe('right');
+        }
+      }
+    }
+
+    // Keyboard controls
+    document.addEventListener('keydown', (e) => {
+      if (e.code === 'Space') {
+        toggleTimer();
+      } else if (e.code === 'KeyR') {
+        resetTimer();
+      } else if (e.code === 'ArrowRight' || e.code === 'ArrowLeft') {
+        changeModeSwipe(e.code === 'ArrowRight' ? 'left' : 'right');
+      }
+    });
+
+    // Toggle Mute
+    muteBtn.addEventListener('click', () => {
+      isMuted = !isMuted;
+      muteBtn.textContent = isMuted ? "Unmute Tick" : "Mute Tick";
+      muteBtn.style.opacity = isMuted ? "0.6" : "0.25";
+    });
+
+    // Toggle Orientation (Manual Rotation)
+    rotateBtn.addEventListener('click', () => {
+      isRotated = !isRotated;
+      rotateBtn.textContent = isRotated ? "Portrait" : "Rotate View";
+      updateDisplayLayout();
+    });
+
+    // Device orientation / browser resize adaptation
+    window.addEventListener('resize', updateDisplayLayout);
+
+    // Initial Layout Calculation
+    updateDisplayLayout();
+  </script>
+</body>
+</html>
+
+```
